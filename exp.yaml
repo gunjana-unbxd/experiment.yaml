@@ -4,7 +4,7 @@ metadata:
   generateName: artifact-chain-parallel-
 spec:
   entrypoint: fetch-then-split
-  onExit: summarize-output   # 👈 wrapper stays as onExit
+  onExit: summarize-output-wrapper   # 👈 wrapper stays as onExit
 
   templates:
   # -------------------------------------------------
@@ -83,10 +83,16 @@ spec:
   # -------------------------------------------------
   # EXIT HANDLER WRAPPER (steps template)
   # -------------------------------------------------
-  - name: summarize-output1
+  - name: summarize-output-wrapper
     steps:
-      --name:summarise
-        template:summarize-output
+    - - name: summarize
+        template: summarize-output
+        arguments:
+          artifacts:
+            - name: file1
+              from: "{{workflow.outputs.artifacts.file1}}"
+            - name: file2
+              from: "{{workflow.outputs.artifacts.file2}}"
     
 
   # -------------------------------------------------

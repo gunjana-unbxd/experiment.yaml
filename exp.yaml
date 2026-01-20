@@ -1,0 +1,114 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Workflow
+metadata:
+  generateName: artifact-chain-parallel-
+spec:
+  entrypoint: fetch-then-split
+  onExit: summarize-output   # 👈 wrapper stays as onExit
+
+  templates:
+  # -------------------------------------------------
+  # Main workflow
+  # -------------------------------------------------
+  - name: fetch-then-split
+    steps:
+    - - name: fetch-file
+        template: fetch
+    - - name: first-100-lines
+        template: first-part
+        arguments:
+          artifacts:
+            - name: input
+              from: "{{steps.fetch-file.outputs.artifacts.input}}"
+      - name: remaining-lines
+        template: second-part
+        arguments:
+          artifacts:
+            - name: input
+              from: "{{steps.fetch-file.outputs.artifacts.input}}"
+
+  # -------------------------------------------------
+  # Fetch file
+  # -------------------------------------------------
+  - name: fetch
+    container:
+      image: alpine:latest
+      command: [sh, -c]
+      args: |
+        apk add --no-cache wget
+        wget -q -O /tmp/input.txt https://raw.githubusercontent.com/argoproj/argo-workflows/main/README.md
+    outputs:
+      artifacts:
+        - name: input
+          path: /tmp/input.txt
+
+  # -------------------------------------------------
+  # First 100 lines
+  # -------------------------------------------------
+  - name: first-part
+    inputs:
+      artifacts:
+        - name: input
+          path: /tmp/input.txt
+    container:
+      image: alpine:latest
+      command: [sh, -c]
+      args: |
+        head -n 100 /tmp/input.txt > /tmp/file1.txt
+    outputs:
+      artifacts:
+        - name: file1
+          path: /tmp/file1.txt
+          globalName: file1   # 👈 global artifact
+
+  # -------------------------------------------------
+  # Remaining lines
+  # -------------------------------------------------
+  - name: second-part
+    inputs:
+      artifacts:
+        - name: input
+          path: /tmp/input.txt
+    container:
+      image: alpine:latest
+      command: [sh, -c]
+      args: |
+        tail -n +101 /tmp/input.txt > /tmp/file2.txt
+    outputs:
+      artifacts:
+        - name: file2
+          path: /tmp/file2.txt
+          globalName: file2   # 👈 global artifact
+
+  # -------------------------------------------------
+  # EXIT HANDLER WRAPPER (steps template)
+  # -------------------------------------------------
+  - name: summarize-output1
+    steps:
+      --name:summarise
+        template:summarize-output
+    
+
+  # -------------------------------------------------
+  # Actual exit logic
+  # -------------------------------------------------
+  - name: summarize-output
+    inputs:
+      artifacts:
+        - name: file1
+          path: /tmp/file1.txt
+        - name: file2
+          path: /tmp/file2.txt
+    container:
+      image: alpine:latest
+      command: [sh, -c]
+      args: |
+        head -n 10 /tmp/file1.txt > /tmp/summary.txt
+        echo "-----------------------------------" >> /tmp/summary.txt
+        tail -n 10 /tmp/file2.txt >> /tmp/summary.txt
+        cat /tmp/summary.txt
+    outputs:
+      artifacts:
+        - name: summary
+          path: /tmp/summary.txt
+          globalName: summary
